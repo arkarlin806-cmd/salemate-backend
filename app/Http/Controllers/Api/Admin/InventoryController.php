@@ -407,4 +407,210 @@ class InventoryController extends Controller
             ]),
         ]);
     }
+
+
+    /**
+     * List all warehouses (including inactive).
+     */
+    public function warehouseIndex(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $warehouses = Warehouse::query()
+            ->withCount(['stocks', 'movements'])
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->paginate(15);
+
+        return response()->json([
+            'success' => true,
+            'data' => $warehouses,
+        ]);
+    }
+
+    /**
+     * Create warehouse.
+     */
+    public function warehouseStore(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'code' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:warehouses,code'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'region' => ['nullable', 'string', 'max:150'],
+            'township' => ['nullable', 'string', 'max:150'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'is_default' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $warehouse = DB::transaction(function () use ($validated) {
+            Warehouse::query()->lockForUpdate()->get(['id']);
+
+            $isActive = $validated['is_active'] ?? true;
+
+            $makeDefault = $isActive && (
+                ($validated['is_default'] ?? false)
+                || !Warehouse::where('is_active', true)->exists()
+            );
+
+            if ($makeDefault) {
+                Warehouse::query()->update(['is_default' => false]);
+            }
+
+            return Warehouse::create([
+                'name' => $validated['name'],
+                'code' => strtoupper($validated['code']),
+                'phone' => $validated['phone'] ?? null,
+                'region' => $validated['region'] ?? null,
+                'township' => $validated['township'] ?? null,
+                'address' => $validated['address'] ?? null,
+                'is_default' => $makeDefault,
+                'is_active' => $isActive,
+            ]);
+        }, 3);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Warehouse အသစ်ဖန်တီးပြီးပါပြီ။',
+            'data' => $warehouse,
+        ], 201);
+    }
+
+    /**
+     * Show warehouse details.
+     */
+    public function warehouseShow(
+        Request $request,
+        Warehouse $warehouse
+    ): JsonResponse {
+        $this->authorizeAdmin($request);
+
+        $warehouse->loadCount(['stocks', 'movements', 'reservations']);
+
+        return response()->json([
+            'success' => true,
+            'data' => $warehouse,
+        ]);
+    }
+
+    /**
+     * Update warehouse.
+     */
+    public function warehouseUpdate(
+        Request $request,
+        Warehouse $warehouse
+    ): JsonResponse {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'code' => [
+                'sometimes',
+                'required',
+                'string',
+                'max:50',
+                'alpha_dash',
+                Rule::unique('warehouses', 'code')->ignore($warehouse->id),
+            ],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'region' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'township' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'is_default' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        DB::transaction(function () use ($warehouse, $validated) {
+            Warehouse::query()->lockForUpdate()->get(['id']);
+
+            $isActive = $validated['is_active'] ?? $warehouse->is_active;
+            $makeDefault = $isActive && (
+                ($validated['is_default'] ?? false)
+                || (
+                    $warehouse->is_default
+                    && !array_key_exists('is_default', $validated)
+                )
+            );
+
+            if ($makeDefault) {
+                Warehouse::query()->update(['is_default' => false]);
+            }
+
+            $warehouse->fill($validated);
+            $warehouse->code = isset($validated['code'])
+                ? strtoupper($validated['code'])
+                : $warehouse->code;
+
+            $warehouse->is_active = $isActive;
+            $warehouse->is_default = $makeDefault;
+            $warehouse->save();
+
+            if (!$warehouse->is_default) {
+                $hasActiveDefault = Warehouse::where('is_active', true)
+                    ->where('is_default', true)
+                    ->exists();
+
+                if (!$hasActiveDefault) {
+                    $next = Warehouse::where('is_active', true)
+                        ->orderBy('id')
+                        ->first();
+
+                    if ($next) {
+                        $next->update(['is_default' => true]);
+                    }
+                }
+            }
+        }, 3);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Warehouse ပြင်ဆင်ပြီးပါပြီ။',
+            'data' => $warehouse->fresh(),
+        ]);
+    }
+
+    /**
+     * Delete warehouse only when it has no inventory history.
+     */
+    public function warehouseDestroy(
+        Request $request,
+        Warehouse $warehouse
+    ): JsonResponse {
+        $this->authorizeAdmin($request);
+
+        if (
+            $warehouse->stocks()->exists()
+            || $warehouse->movements()->exists()
+            || $warehouse->reservations()->exists()
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Stock သို့မဟုတ် Inventory History ရှိနေသောကြောင့် Warehouse ကို ဖျက်၍မရပါ။ Deactivate လုပ်ပါ။',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($warehouse) {
+            $wasDefault = $warehouse->is_default;
+
+            $warehouse->delete();
+
+            if ($wasDefault) {
+                $next = Warehouse::where('is_active', true)
+                    ->orderBy('id')
+                    ->first();
+
+                if ($next) {
+                    $next->update(['is_default' => true]);
+                }
+            }
+        }, 3);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Warehouse ဖျက်ပြီးပါပြီ။',
+        ]);
+    }
 }

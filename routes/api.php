@@ -421,6 +421,35 @@ Route::middleware('auth:sanctum')
             ChannelConnectionController::class,
             'destroy'
         ]);
+
+
+        //inventory
+
+        // Warehouse Management
+        Route::get('/warehouses', [
+            InventoryController::class,
+            'warehouseIndex'
+        ]);
+
+        Route::post('/warehouses', [
+            InventoryController::class,
+            'warehouseStore'
+        ]);
+
+        Route::get('/warehouses/{warehouse}', [
+            InventoryController::class,
+            'warehouseShow'
+        ]);
+
+        Route::put('/warehouses/{warehouse}', [
+            InventoryController::class,
+            'warehouseUpdate'
+        ]);
+
+        Route::delete('/warehouses/{warehouse}', [
+            InventoryController::class,
+            'warehouseDestroy'
+        ]);
     });
 
 
