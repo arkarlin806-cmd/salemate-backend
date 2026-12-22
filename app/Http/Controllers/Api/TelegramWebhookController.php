@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessTelegramUpdate;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\ChannelConnection;
@@ -18,7 +19,7 @@ class TelegramWebhookController extends Controller
         Request $request,
         ChannelConnection $channelConnection
     ) {
-        // Only active Telegram connections are allowed.
+        // 1. Verify active Telegram connection.
         if (
             $channelConnection->channel !== 'telegram' ||
             !$channelConnection->is_active
@@ -26,10 +27,10 @@ class TelegramWebhookController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Inactive Telegram connection.',
-            ], 404);
+            ], Response::HTTP_NOT_FOUND);
         }
 
-        // Verify Telegram webhook secret.
+        // 2. Verify Telegram webhook secret.
         $providedSecret = (string) $request->header(
             'X-Telegram-Bot-Api-Secret-Token',
             ''
@@ -45,9 +46,10 @@ class TelegramWebhookController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Invalid webhook secret.',
-            ], 403);
+            ], Response::HTTP_FORBIDDEN);
         }
 
+        // 3. Validate Telegram update.
         $validated = $request->validate([
             'update_id' => ['required', 'integer'],
             'message' => ['nullable', 'array'],
@@ -55,9 +57,12 @@ class TelegramWebhookController extends Controller
 
         $telegramMessage = $validated['message'] ?? null;
 
-        // This first version handles normal text messages only.
+        // Ignore unsupported update types.
         if (!$telegramMessage) {
-            return response()->json(['success' => true]);
+            return response()->json([
+                'success' => true,
+                'message' => 'Unsupported update ignored.',
+            ]);
         }
 
         $chat = $telegramMessage['chat'] ?? [];
@@ -70,12 +75,21 @@ class TelegramWebhookController extends Controller
             ?? $telegramMessage['caption']
             ?? null;
 
-        if (!$chatId || !$userId || !is_string($content) || trim($content) === '') {
-            return response()->json(['success' => true]);
+        if (
+            !$chatId ||
+            !$userId ||
+            !is_string($content) ||
+            trim($content) === ''
+        ) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Message ignored.',
+            ]);
         }
 
+        // 4. Store update and inbound message atomically.
         try {
-            DB::transaction(function () use (
+            $stored = DB::transaction(function () use (
                 $channelConnection,
                 $validated,
                 $telegramMessage,
@@ -85,21 +99,22 @@ class TelegramWebhookController extends Controller
                 $userId,
                 $content
             ) {
-                // Insert once only. Telegram may retry the same update.
-                $inserted = DB::table('telegram_updates')->insertOrIgnore([
-                    'channel_connection_id' => $channelConnection->id,
-                    'update_id' => $validated['update_id'],
-                    'status' => 'received',
-                    'payload' => json_encode(
-                        $validated,
-                        JSON_UNESCAPED_UNICODE
-                    ),
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                $inserted = DB::table('telegram_updates')
+                    ->insertOrIgnore([
+                        'channel_connection_id' => $channelConnection->id,
+                        'update_id' => $validated['update_id'],
+                        'status' => 'received',
+                        'payload' => json_encode(
+                            $validated,
+                            JSON_UNESCAPED_UNICODE
+                        ),
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
 
+                // Telegram may send the same update more than once.
                 if ($inserted === 0) {
-                    return;
+                    return null;
                 }
 
                 $conversation = AiConversation::firstOrCreate(
@@ -123,7 +138,7 @@ class TelegramWebhookController extends Controller
                     ]
                 );
 
-                // Refresh customer details on every incoming message.
+                // Refresh customer information.
                 $conversation->update([
                     'external_user_id' => (string) $userId,
                     'customer_name' => trim(
@@ -134,50 +149,117 @@ class TelegramWebhookController extends Controller
                     'last_message_at' => now(),
                 ]);
 
-                AiMessage::create([
+                $inboundMessage = AiMessage::create([
                     'conversation_id' => $conversation->id,
                     'direction' => 'inbound',
                     'sender_type' => 'customer',
                     'message_type' => 'text',
-                    'content' => $content,
+                    'content' => trim($content),
                     'external_message_id' =>
-                    $chatId . ':' . ($telegramMessage['message_id'] ?? ''),
+                    $chatId . ':' .
+                        ($telegramMessage['message_id'] ?? ''),
                     'status' => 'received',
                     'metadata' => [
                         'telegram_update_id' => $validated['update_id'],
-                        'telegram_message_id' => $telegramMessage['message_id'] ?? null,
+                        'telegram_message_id' =>
+                        $telegramMessage['message_id'] ?? null,
                         'telegram_user_id' => $userId,
                     ],
                 ]);
 
                 DB::table('telegram_updates')
-                    ->where('channel_connection_id', $channelConnection->id)
+                    ->where(
+                        'channel_connection_id',
+                        $channelConnection->id
+                    )
                     ->where('update_id', $validated['update_id'])
                     ->update([
                         'status' => 'stored',
-                        'processed_at' => now(),
                         'updated_at' => now(),
                     ]);
+
+                return [
+                    'conversation_id' => $conversation->id,
+                    'message_id' => $inboundMessage->id,
+                ];
             });
+
+            // 5. Ignore duplicate updates.
+            if ($stored === null) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Duplicate update ignored.',
+                ]);
+            }
 
             $channelConnection->update([
                 'last_webhook_at' => now(),
             ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Telegram update received.',
-            ]);
         } catch (Throwable $e) {
-            Log::error('Telegram webhook processing failed.', [
+            Log::error('Telegram webhook storage failed.', [
                 'connection_id' => $channelConnection->id,
                 'update_id' => $validated['update_id'],
-                'error' => $e->getMessage(),
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Unable to process Telegram update.',
+                'message' => 'Unable to store Telegram update.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        // 6. Dispatch the stored message to the queue.
+        try {
+            ProcessTelegramUpdate::dispatch(
+                (int) $channelConnection->id,
+                (int) $validated['update_id'],
+                (int) $stored['conversation_id'],
+                (int) $stored['message_id'],
+                (string) $chatId
+            );
+
+            Log::info('Telegram update queued successfully.', [
+                'connection_id' => $channelConnection->id,
+                'update_id' => $validated['update_id'],
+                'conversation_id' => $stored['conversation_id'],
+                'message_id' => $stored['message_id'],
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Telegram update queued successfully.',
+            ]);
+        } catch (Throwable $e) {
+            // The message is stored, but queue dispatch failed.
+            DB::table('telegram_updates')
+                ->where(
+                    'channel_connection_id',
+                    $channelConnection->id
+                )
+                ->where('update_id', $validated['update_id'])
+                ->update([
+                    'status' => 'failed',
+                    'error_message' => 'Telegram queue dispatch failed.',
+                    'updated_at' => now(),
+                ]);
+
+            AiMessage::whereKey($stored['message_id'])
+                ->update([
+                    'status' => 'failed',
+                    'error_message' => 'Telegram queue dispatch failed.',
+                ]);
+
+            Log::error('Telegram queue dispatch failed.', [
+                'connection_id' => $channelConnection->id,
+                'update_id' => $validated['update_id'],
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Telegram update stored but queue dispatch failed.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }

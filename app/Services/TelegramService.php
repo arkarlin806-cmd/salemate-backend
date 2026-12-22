@@ -2,15 +2,14 @@
 
 namespace App\Services;
 
+use App\Exceptions\TelegramDeliveryUnknownException;
 use App\Models\ChannelConnection;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 class TelegramService
 {
-    /**
-     * Send a text message to a Telegram chat.
-     */
     public function sendMessage(
         ChannelConnection $channelConnection,
         string $chatId,
@@ -40,12 +39,20 @@ class TelegramService
             . $botToken
             . '/sendMessage';
 
-        $response = Http::acceptJson()
-            ->timeout(20)
-            ->post($url, [
-                'chat_id' => $chatId,
-                'text' => $message,
-            ]);
+        try {
+            $response = Http::acceptJson()
+                ->connectTimeout(5)
+                ->timeout(20)
+                ->post($url, [
+                    'chat_id' => $chatId,
+                    'text' => $message,
+                ]);
+        } catch (ConnectionException $e) {
+            throw new TelegramDeliveryUnknownException(
+                'Telegram delivery outcome is unknown.',
+                previous: $e
+            );
+        }
 
         $result = $response->json();
 
@@ -59,6 +66,17 @@ class TelegramService
             );
         }
 
-        return $result['result'] ?? [];
+        $telegramMessage = $result['result'] ?? null;
+
+        if (
+            !is_array($telegramMessage) ||
+            !isset($telegramMessage['message_id'])
+        ) {
+            throw new TelegramDeliveryUnknownException(
+                'Telegram response did not contain a message ID.'
+            );
+        }
+
+        return $telegramMessage;
     }
 }
