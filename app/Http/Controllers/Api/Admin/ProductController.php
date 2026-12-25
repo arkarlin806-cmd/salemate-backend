@@ -138,7 +138,8 @@ class ProductController extends Controller
                 }
 
                 foreach ($request->file('images', []) as $index => $image) {
-                    $path = $image->store('products', 'public');
+                    // $path = $image->store('products', 'public');
+                    $path = $image->store('products', 'b2');
                     $uploadedPaths[] = $path;
 
                     $product->images()->create([
@@ -164,7 +165,7 @@ class ProductController extends Controller
             ], 201);
         } catch (Throwable $e) {
             foreach ($uploadedPaths as $path) {
-                Storage::disk('public')->delete($path);
+                Storage::disk('b2')->delete($path);
             }
 
             report($e);
@@ -312,7 +313,8 @@ class ProductController extends Controller
                 }
 
                 foreach ($request->file('images', []) as $image) {
-                    $path = $image->store('products', 'public');
+                    // $path = $image->store('products', 'public');
+                    $path = $image->store('products', 'b2');
                     $uploadedPaths[] = $path;
 
                     $product->images()->create([
@@ -336,7 +338,7 @@ class ProductController extends Controller
             ]);
         } catch (Throwable $e) {
             foreach ($uploadedPaths as $path) {
-                Storage::disk('public')->delete($path);
+                Storage::disk('b2')->delete($path);
             }
 
             report($e);
@@ -357,6 +359,7 @@ class ProductController extends Controller
             'message' => 'Product archived successfully.',
         ]);
     }
+
 
     private function uniqueSlug(string $name, ?int $ignoreId = null): string
     {
