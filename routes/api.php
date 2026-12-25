@@ -27,9 +27,13 @@ use App\Http\Controllers\Api\Admin\AiAgentController;
 use App\Http\Controllers\Api\Admin\ChannelConnectionController;
 use App\Http\Controllers\Api\Admin\AdminConversationController;
 use App\Http\Controllers\Api\Admin\AdminSettingsController;
+use App\Http\Controllers\Api\Storefront\BusinessConfigController;
 
 Route::get('/health', [HealthController::class, 'index']);
-
+Route::get(
+    '/storefront/business-config',
+    BusinessConfigController::class
+);
 Route::prefix('auth')->group(function () {
 
     Route::post('/register', [RegisterController::class, 'store'])
