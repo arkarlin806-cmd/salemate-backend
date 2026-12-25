@@ -38,13 +38,9 @@ class ProductImage extends Model
             return null;
         }
 
-        // Keep existing absolute URLs working.
-        if (preg_match('/^https?:\/\//i', $this->image_path)) {
-            return $this->image_path;
-        }
-
-        return Storage::disk('b2')->url(
-            ltrim($this->image_path, '/')
+        return Storage::disk('b2')->temporaryUrl(
+            $this->image_path,
+            now()->addMinutes(30)
         );
     }
 

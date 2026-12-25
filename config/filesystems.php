@@ -58,6 +58,7 @@ return [
             'throw' => false,
             'report' => false,
         ],
+
         'b2' => [
             'driver' => 's3',
             'key' => env('B2_APPLICATION_KEY_ID'),
@@ -65,12 +66,15 @@ return [
             'region' => env('B2_REGION'),
             'bucket' => env('B2_BUCKET'),
             'endpoint' => env('B2_ENDPOINT'),
-            'url' => env('B2_PUBLIC_URL'),
             'use_path_style_endpoint' => true,
-            'visibility' => 'public',
+
+            // Private bucket: do not send object-level ACL.
+            // Do not add visibility => public.
+
             'throw' => true,
             'report' => true,
         ],
+
 
     ],
 
