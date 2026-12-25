@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\Storefront\ProductController as StorefrontProductCo
 use App\Http\Controllers\Api\Admin\AiAgentController;
 use App\Http\Controllers\Api\Admin\ChannelConnectionController;
 use App\Http\Controllers\Api\Admin\AdminConversationController;
+use App\Http\Controllers\Api\Admin\AdminSettingsController;
 
 Route::get('/health', [HealthController::class, 'index']);
 
@@ -467,6 +468,21 @@ Route::middleware('auth:sanctum')
         Route::post('/conversations/{conversation}/reply', [
             AdminConversationController::class,
             'reply'
+        ]);
+
+        Route::get('/settings', [
+            AdminSettingsController::class,
+            'index',
+        ]);
+
+        Route::get('/settings/{group}', [
+            AdminSettingsController::class,
+            'show',
+        ]);
+
+        Route::put('/settings/{group}', [
+            AdminSettingsController::class,
+            'update',
         ]);
     });
 
