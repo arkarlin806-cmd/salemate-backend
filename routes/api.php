@@ -25,20 +25,9 @@ use App\Http\Controllers\Api\Admin\AdminUserController;
 use App\Http\Controllers\Api\Storefront\ProductController as StorefrontProductController;
 use App\Http\Controllers\Api\Admin\AiAgentController;
 use App\Http\Controllers\Api\Admin\ChannelConnectionController;
-/*
-|--------------------------------------------------------------------------
-| Health Check
-|--------------------------------------------------------------------------
-*/
+use App\Http\Controllers\Api\Admin\AdminConversationController;
 
 Route::get('/health', [HealthController::class, 'index']);
-
-
-/*
-|--------------------------------------------------------------------------
-| Authentication
-|--------------------------------------------------------------------------
-*/
 
 Route::prefix('auth')->group(function () {
 
@@ -66,13 +55,6 @@ Route::prefix('auth')->group(function () {
     });
 });
 
-
-/*
-|--------------------------------------------------------------------------
-| User Orders
-|--------------------------------------------------------------------------
-| Users can only access their own orders.
-*/
 
 Route::middleware('auth:sanctum')
     ->prefix('orders')
@@ -105,12 +87,7 @@ Route::middleware('auth:sanctum')
         ]);
     });
 
-
-/*
-|--------------------------------------------------------------------------
-| Admin Routes
-|--------------------------------------------------------------------------
-*/
+//admin route
 
 Route::middleware('auth:sanctum')
     ->prefix('admin')
@@ -449,6 +426,27 @@ Route::middleware('auth:sanctum')
         Route::delete('/warehouses/{warehouse}', [
             InventoryController::class,
             'warehouseDestroy'
+        ]);
+
+        /*
+|--------------------------------------------------------------------------
+| Conversation Management
+|--------------------------------------------------------------------------
+*/
+
+        Route::get('/conversations', [
+            AdminConversationController::class,
+            'index'
+        ]);
+
+        Route::get('/conversations/{conversation}', [
+            AdminConversationController::class,
+            'show'
+        ]);
+
+        Route::patch('/conversations/{conversation}/status', [
+            AdminConversationController::class,
+            'updateStatus'
         ]);
     });
 
