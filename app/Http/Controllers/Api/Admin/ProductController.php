@@ -179,6 +179,24 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product)
     {
+        \Illuminate\Support\Facades\Log::info('PRODUCT IMAGE UPLOAD DEBUG', [
+            'content_type' => $request->header('Content-Type'),
+            'has_images' => $request->hasFile('images'),
+            'files' => collect($request->file('images', []))
+                ->map(function ($file) {
+                    return [
+                        'original_name' => $file->getClientOriginalName(),
+                        'client_mime' => $file->getClientMimeType(),
+                        'detected_mime' => $file->getMimeType(),
+                        'extension' => $file->getClientOriginalExtension(),
+                        'size' => $file->getSize(),
+                        'is_valid' => $file->isValid(),
+                        'error' => $file->getError(),
+                    ];
+                })
+                ->values()
+                ->toArray(),
+        ]);
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
