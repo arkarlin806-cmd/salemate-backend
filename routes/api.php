@@ -434,6 +434,12 @@ Route::middleware('auth:sanctum')
 |--------------------------------------------------------------------------
 */
 
+        /*
+        |--------------------------------------------------------------------------
+        | Conversation Management
+        |--------------------------------------------------------------------------
+        */
+
         Route::get('/conversations', [
             AdminConversationController::class,
             'index'
@@ -447,6 +453,20 @@ Route::middleware('auth:sanctum')
         Route::patch('/conversations/{conversation}/status', [
             AdminConversationController::class,
             'updateStatus'
+        ]);
+
+        Route::post('/conversations/{conversation}/pause-ai', [
+            AdminConversationController::class,
+            'pauseAi'
+        ]);
+
+        Route::post('/conversations/{conversation}/resume-ai', [
+            AdminConversationController::class,
+            'resumeAi'
+        ]);
+        Route::post('/conversations/{conversation}/reply', [
+            AdminConversationController::class,
+            'reply'
         ]);
     });
 
