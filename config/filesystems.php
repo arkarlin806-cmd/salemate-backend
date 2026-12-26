@@ -61,20 +61,28 @@ return [
 
         'b2' => [
             'driver' => 's3',
+
             'key' => env('B2_APPLICATION_KEY_ID'),
             'secret' => env('B2_APPLICATION_KEY'),
-            'region' => env('B2_REGION'),
-            'bucket' => env('B2_BUCKET'),
-            'endpoint' => env('B2_ENDPOINT'),
-            'use_path_style_endpoint' => true,
 
-            // Private bucket: do not send object-level ACL.
-            // Do not add visibility => public.
+            'region' => env('B2_REGION', 'us-east-005'),
+
+            'bucket' => env('B2_BUCKET', 'e-commerce-ai-agent'),
+
+            'endpoint' => env(
+                'B2_ENDPOINT',
+                'https://s3.us-east-005.backblazeb2.com'
+            ),
+
+            'use_path_style_endpoint' => true,
 
             'throw' => true,
             'report' => true,
-        ],
 
+            'options' => [
+                'CacheControl' => 'max-age=31536000',
+            ],
+        ],
 
     ],
 
