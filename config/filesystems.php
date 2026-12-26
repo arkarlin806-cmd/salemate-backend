@@ -76,12 +76,11 @@ return [
 
             'use_path_style_endpoint' => true,
 
+            // AWS Signature Version 4
+            'signature_version' => 'v4',
+
             'throw' => true,
             'report' => true,
-
-            'options' => [
-                'CacheControl' => 'max-age=31536000',
-            ],
         ],
 
     ],
