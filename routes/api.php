@@ -30,10 +30,7 @@ use App\Http\Controllers\Api\Admin\AdminSettingsController;
 use App\Http\Controllers\Api\Storefront\BusinessConfigController;
 
 Route::get('/health', [HealthController::class, 'index']);
-Route::get(
-    '/storefront/business-config',
-    BusinessConfigController::class
-);
+Route::get('/storefront/business-config', BusinessConfigController::class);
 Route::prefix('auth')->group(function () {
 
     Route::post('/register', [RegisterController::class, 'store'])
